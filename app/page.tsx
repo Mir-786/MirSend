@@ -1,5 +1,7 @@
 "use client";
 
+import Link from "next/link";
+
 import { useEffect, useRef, useState } from "react";
 import type { DataConnection, Peer } from "peerjs";
 import { ArrowDownToLine, ArrowUpFromLine, Check, Copy, File, Link2, LoaderCircle, MonitorSmartphone, ShieldCheck, Unplug, UploadCloud, X } from "lucide-react";
@@ -175,7 +177,7 @@ export default function Home() {
     <main className="min-h-screen px-5 py-8 sm:px-8">
       <div className="mx-auto max-w-5xl">
         <header className="flex items-center justify-between">
-          <a href="/" className="flex items-center gap-2.5 text-xl font-bold tracking-tight">
+          <Link href="/" className="flex items-center gap-2.5 text-xl font-bold tracking-tight">
             <span className="grid h-9 w-9 place-items-center rounded-xl bg-violet-600 text-white"><ArrowUpFromLine size={20} /></span> droply
           </a>
           <span className="hidden items-center gap-2 rounded-full border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-600 sm:flex"><ShieldCheck size={15} className="text-emerald-600" /> Peer-to-peer transfer</span>
