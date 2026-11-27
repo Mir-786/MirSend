@@ -7,24 +7,29 @@ import type { DataConnection, Peer } from "peerjs";
 import { ArrowDownToLine, ArrowUpFromLine, Check, Copy, File, Link2, LoaderCircle, MonitorSmartphone, ShieldCheck, Unplug, UploadCloud, X } from "lucide-react";
 
 const CHUNK_SIZE = 16 * 1024;
+const CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+const makeDeviceCode = () => Array.from({ length: 5 }, () => CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)]).join("");
 const prettySize = (n: number) => n < 1024 ? `${n} B` : n < 1024 ** 2 ? `${(n / 1024).toFixed(1)} KB` : n < 1024 ** 3 ? `${(n / 1024 ** 2).toFixed(1)} MB` : `${(n / 1024 ** 3).toFixed(2)} GB`;
 
 type IncomingMeta = { kind: "meta"; name: string; size: number; mime: string };
 type IncomingChunk = { kind: "chunk"; data: ArrayBuffer };
 type IncomingDone = { kind: "done" };
-type Message = IncomingMeta | IncomingChunk | IncomingDone;
+type TextMessage = { kind: "text"; text: string; sentAt: number };
+type Message = IncomingMeta | IncomingChunk | IncomingDone | TextMessage;
 
 export default function Home() {
   const [mode, setMode] = useState<"send" | "receive">("send");
   const [file, setFile] = useState<File | null>(null);
   const [peerCode, setPeerCode] = useState("");
   const [myCode, setMyCode] = useState("");
-  const [status, setStatus] = useState("Choose a file to begin");
+  const [status, setStatus] = useState("Choose a file or create a text-only session");
   const [connected, setConnected] = useState(false);
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
+  const [textDraft, setTextDraft] = useState("");
+  const [messages, setMessages] = useState<TextMessage[]>([]);
   const peerRef = useRef<Peer | null>(null);
   const connRef = useRef<DataConnection | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -33,6 +38,8 @@ export default function Home() {
   const receivedRef = useRef(0);
 
   useEffect(() => {
+    const codeFromUrl = new URLSearchParams(window.location.search).get("code");
+    if (codeFromUrl) { setPeerCode(codeFromUrl.toUpperCase()); setMode("receive"); }
     return () => {
       connRef.current?.close();
       peerRef.current?.destroy();
@@ -52,13 +59,13 @@ export default function Home() {
   }
 
   async function startSender() {
-    if (!file) return;
     setError("");
     setBusy(true);
-    setStatus("Creating a secure peer connection...");
+    setStatus("Creating your 5-character device code...");
     try {
       const PeerJS = (await import("peerjs")).default;
-      const peer = new PeerJS();
+      const code = makeDeviceCode();
+      const peer = new PeerJS(code);
       peerRef.current = peer;
       peer.on("open", (id) => {
         setMyCode(id);
@@ -69,8 +76,9 @@ export default function Home() {
         connRef.current = conn;
         conn.on("open", async () => {
           setConnected(true);
-          setStatus("Connected — sending file");
-          setBusy(true);
+          setStatus(file ? "Connected — sending file" : "Connected — ready to send text");
+          setBusy(Boolean(file));
+          if (!file) return;
           conn.send({ kind: "meta", name: file.name, size: file.size, mime: file.type } satisfies IncomingMeta);
           const total = Math.max(1, Math.ceil(file.size / CHUNK_SIZE));
           for (let i = 0; i < total; i++) {
@@ -84,6 +92,10 @@ export default function Home() {
           conn.send({ kind: "done" } satisfies IncomingDone);
           setStatus("File sent successfully");
           setBusy(false);
+        });
+        conn.on("data", (raw) => {
+          const msg = raw as Message;
+          if (msg.kind === "text") setMessages((prev) => [...prev, msg]);
         });
         conn.on("close", () => {
           setConnected(false);
@@ -132,7 +144,7 @@ export default function Home() {
             receivedRef.current += msg.data.byteLength;
             const size = metaRef.current?.size || 1;
             setProgress(Math.min(100, Math.round((receivedRef.current / size) * 100)));
-          } else if (msg.kind === "done") {
+          } else if (msg.kind === "text") {\n            setMessages((prev) => [...prev, msg]);\n          } else if (msg.kind === "done") {
             const meta = metaRef.current;
             if (!meta) return;
             const blob = new Blob(chunksRef.current, { type: meta.mime || "application/octet-stream" });
@@ -207,7 +219,7 @@ export default function Home() {
                   </button>
                   <input ref={fileRef} type="file" className="hidden" onChange={(e) => setFile(e.target.files?.[0] || null)} />
                   {file && <div className="mt-4 flex items-center gap-3 rounded-xl border border-slate-200 p-3"><span className="grid h-11 w-11 place-items-center rounded-xl bg-violet-50 text-violet-600"><File size={21} /></span><div className="min-w-0 flex-1"><p className="truncate text-sm font-semibold">{file.name}</p><p className="text-xs text-slate-500">{prettySize(file.size)}</p></div><button onClick={() => setFile(null)} aria-label="Remove file" className="p-2 text-slate-400"><X size={18} /></button></div>}
-                  <button disabled={!file || busy} onClick={startSender} className="mt-5 flex w-full items-center justify-center gap-2 rounded-xl bg-violet-600 px-5 py-3.5 text-sm font-bold text-white hover:bg-violet-700 disabled:bg-slate-300">{busy ? <><LoaderCircle className="animate-spin" size={18} /> Preparing...</> : <><Link2 size={18} /> Create connection code</>}</button>
+                  <button disabled={busy} onClick={startSender} className="mt-5 flex w-full items-center justify-center gap-2 rounded-xl bg-violet-600 px-5 py-3.5 text-sm font-bold text-white hover:bg-violet-700 disabled:bg-slate-300">{busy ? <><LoaderCircle className="animate-spin" size={18} /> Preparing...</> : <><Link2 size={18} /> Create device code</>}</button>
                 </>
               ) : (
                 <div className="py-3 text-center">
@@ -215,10 +227,10 @@ export default function Home() {
                   <h2 className="mt-4 text-xl font-bold">Share this connection code</h2>
                   <p className="mt-2 text-sm text-slate-500">On the receiving device, open this page and choose Receive.</p>
                   <div className="mt-5 rounded-xl border border-slate-200 bg-slate-50 p-4">
-                    <p className="break-all font-mono text-lg font-bold tracking-wide text-slate-800">{myCode}</p>
-                    <button onClick={copyCode} className="mt-3 inline-flex items-center gap-2 rounded-lg bg-violet-600 px-4 py-2.5 text-xs font-bold text-white">{copied ? <Check size={15} /> : <Copy size={15} />}{copied ? "Copied" : "Copy code"}</button>
+                    <p className="font-mono text-3xl font-extrabold tracking-[0.25em] text-slate-900">{myCode}</p>
+                    <div className="mt-4 flex justify-center"><img className="h-40 w-40 rounded-xl border border-slate-200 bg-white p-2" alt="Scan to connect" src={`https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=${encodeURIComponent(`${typeof window !== "undefined" ? window.location.origin : ""}?code=${myCode}`)}`} /></div>\n                    <button onClick={copyCode} className="mt-3 inline-flex items-center gap-2 rounded-lg bg-violet-600 px-4 py-2.5 text-xs font-bold text-white">{copied ? <Check size={15} /> : <Copy size={15} />}{copied ? "Copied" : "Copy code"}</button>
                   </div>
-                  <p className="mt-4 text-sm text-slate-500">{status}</p>
+                  <div className="mt-5 rounded-xl border border-slate-200 p-3 text-left"><label className="mb-2 block text-xs font-bold text-slate-600">Send a text message</label><div className="flex gap-2"><input value={textDraft} onChange={(e) => setTextDraft(e.target.value)} placeholder="Write a message..." className="min-w-0 flex-1 rounded-lg border border-slate-200 px-3 py-2 text-sm outline-none focus:border-violet-400" /><button disabled={!connected || !textDraft.trim()} onClick={() => { const msg: TextMessage = { kind: "text", text: textDraft.trim(), sentAt: Date.now() }; connRef.current?.send(msg); setMessages((prev) => [...prev, msg]); setTextDraft(""); }} className="rounded-lg bg-violet-600 px-4 py-2 text-xs font-bold text-white disabled:bg-slate-300">Send</button></div>{messages.length > 0 && <div className="mt-3 space-y-2">{messages.map((m, i) => <div key={i} className="rounded-lg bg-violet-50 px-3 py-2 text-sm text-slate-700">{m.text}</div>)}</div>}</div>\n                  <p className="mt-4 text-sm text-slate-500">{status}</p>
                   {connected && <div className="mt-5 text-left"><div className="mb-2 flex justify-between text-xs text-slate-500"><span>Sending {file?.name}</span><span>{progress}%</span></div><div className="h-2 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-violet-600 transition-all" style={{ width: `${progress}%` }} /></div></div>}
                   <button onClick={resetConnection} className="mt-6 inline-flex items-center gap-2 rounded-xl border border-slate-200 px-4 py-3 text-sm font-semibold text-slate-600 hover:bg-slate-50"><Unplug size={16} /> End session</button>
                 </div>
@@ -226,10 +238,10 @@ export default function Home() {
             </>
           ) : (
             <div className="py-2">
-              <label className="mb-2 block text-sm font-semibold text-slate-700">Enter the sender&apos;s connection code</label>
-              <input value={peerCode} onChange={(e) => setPeerCode(e.target.value)} placeholder="Paste connection code" disabled={connected || busy} className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3.5 font-mono text-sm outline-none focus:border-violet-400 focus:ring-2 focus:ring-violet-100" />
-              <button disabled={!peerCode.trim() || busy || connected} onClick={startReceiver} className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl bg-violet-600 px-5 py-3.5 text-sm font-bold text-white hover:bg-violet-700 disabled:bg-slate-300">{busy ? <><LoaderCircle className="animate-spin" size={18} /> Connecting...</> : <><ArrowDownToLine size={18} /> Connect and receive</>}</button>
-              <p className="mt-4 text-center text-sm text-slate-500">{status}</p>
+              <label className="mb-2 block text-sm font-semibold text-slate-700">Enter 5-character device code</label>
+              <input value={peerCode.toUpperCase()} onChange={(e) => setPeerCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 5))} placeholder="e.g. A7K9P" maxLength={5} disabled={connected || busy} className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3.5 font-mono text-sm outline-none focus:border-violet-400 focus:ring-2 focus:ring-violet-100" />
+              <button disabled={peerCode.trim().length !== 5 || busy || connected} onClick={startReceiver} className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl bg-violet-600 px-5 py-3.5 text-sm font-bold text-white hover:bg-violet-700 disabled:bg-slate-300">{busy ? <><LoaderCircle className="animate-spin" size={18} /> Connecting...</> : <><ArrowDownToLine size={18} /> Connect and receive</>}</button>
+              <p className="mt-4 text-center text-sm text-slate-500">{status}</p>\n              {connected && <div className="mt-5 rounded-xl border border-slate-200 p-3 text-left"><p className="mb-2 text-xs font-bold text-slate-600">Messages</p><div className="max-h-40 space-y-2 overflow-auto">{messages.map((m, i) => <div key={i} className="rounded-lg bg-violet-50 px-3 py-2 text-sm text-slate-700">{m.text}</div>)}</div><div className="mt-3 flex gap-2"><input value={textDraft} onChange={(e) => setTextDraft(e.target.value)} placeholder="Write a message..." className="min-w-0 flex-1 rounded-lg border border-slate-200 px-3 py-2 text-sm outline-none focus:border-violet-400" /><button disabled={!textDraft.trim()} onClick={() => { const msg: TextMessage = { kind: "text", text: textDraft.trim(), sentAt: Date.now() }; connRef.current?.send(msg); setMessages((prev) => [...prev, msg]); setTextDraft(""); }} className="rounded-lg bg-violet-600 px-4 py-2 text-xs font-bold text-white disabled:bg-slate-300">Send</button></div></div>}
               {progress > 0 && <div className="mt-5"><div className="mb-2 flex justify-between text-xs text-slate-500"><span>Receiving file</span><span>{progress}%</span></div><div className="h-2 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-violet-600 transition-all" style={{ width: `${progress}%` }} /></div></div>}
               {connected && <button onClick={resetConnection} className="mt-5 flex w-full items-center justify-center gap-2 rounded-xl border border-slate-200 py-3 text-sm font-semibold text-slate-600"><Unplug size={16} /> Disconnect</button>}
             </div>

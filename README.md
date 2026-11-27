@@ -4,11 +4,11 @@ A storage-free file-sharing app built with Next.js, PeerJS, and WebRTC.
 
 ## How it works
 
-1. The sender chooses a file and creates a temporary peer connection ID.
-2. The receiver enters that ID on another device.
+1. The sender optionally chooses a file, then creates a unique 5-character device code (or starts a text-only session).
+2. The receiver enters the 5-character code or scans the QR code.
 3. The browsers establish a WebRTC data connection.
 4. The file is transferred in chunks directly between browsers.
-5. The receiver's browser creates a local download.
+5. The receiver's browser creates a local download. Text messages can also be exchanged over the same connection.
 
 No file is uploaded to Vercel Blob, S3, a database, or this app's server.
 
@@ -39,4 +39,4 @@ PeerJS's public signaling service is used to exchange connection information. It
 - Keep the page open until the transfer completes.
 - The receiver temporarily holds received chunks in browser memory before creating the download, so very large files may use substantial RAM.
 - There is no account system, file history, link-based download, expiry service, or offline delivery.
-- The connection code is a temporary identifier, not a password. Share it only with the intended recipient.
+- The 5-character connection code is a temporary identifier, not a password. Share it only with the intended recipient. QR codes encode the current page URL and device code.
