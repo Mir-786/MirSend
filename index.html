@@ -1,0 +1,1839 @@
+<!DOCTYPE html>
+<html lang="en" class="dark h-full">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    
+    <!-- PWA Meta Tags -->
+    <meta name="theme-color" content="#8b5cf6">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="Xfero">
+    <link rel="apple-touch-icon" href="/favicon.jpg">
+    <link rel="manifest" href="manifest.json">
+
+    <title>Xfero - Secure File Transfer</title>
+    
+    <!-- Custom Favicon -->
+    <link rel="icon" type="image/jpg" href="/favicon.jpg">
+
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    colors: {
+                        brand: {
+                            50: '#f5f3ff',
+                            100: '#ede9fe',
+                            200: '#ddd6fe',
+                            300: '#c4b5fd',
+                            400: '#a78bfa',
+                            500: '#8b5cf6', // Violet-500
+                            600: '#7c3aed',
+                            700: '#6d28d9',
+                            800: '#5b21b6',
+                            900: '#4c1d95',
+                            950: '#2e1065',
+                        }
+                    },
+                    screens: {
+                        'xs': '380px'
+                    }
+                }
+            }
+        }
+    </script>
+
+    <!-- FontAwesome Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- PeerJS for Direct P2P Connections -->
+    <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
+    <!-- QRCode.js for QR Generation -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+    <!-- HTML5 QR Code Scanner for Camera Input -->
+    <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+
+    <style>
+        body {
+            padding-bottom: env(safe-area-inset-bottom);
+            padding-top: env(safe-area-inset-top);
+            -webkit-tap-highlight-color: transparent;
+            touch-action: manipulation;
+        }
+
+        /* Custom scrollbar styling */
+        ::-webkit-scrollbar {
+            width: 5px;
+            height: 5px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #0f172a;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #334155;
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #475569;
+        }
+
+        .drag-active {
+            border-color: #8b5cf6 !important;
+            background-color: rgba(139, 92, 246, 0.15) !important;
+            transform: scale(1.01);
+        }
+
+        .glass-panel {
+            background: rgba(30, 41, 59, 0.7);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+        }
+
+        .touch-action-btn {
+            touch-action: manipulation;
+            min-height: 44px;
+        }
+
+        /* Mobile Camera Scan View Box */
+        #qrReader {
+            width: 100% !important;
+            border: none !important;
+        }
+        #qrReader video {
+            border-radius: 1rem;
+            object-fit: cover !important;
+            width: 100% !important;
+            max-height: 300px;
+        }
+        #qrReader__dashboard {
+            display: none !important;
+        }
+        #qrReader__scan_region {
+            background: transparent !important;
+        }
+        #qrReader__scan_region img {
+            display: none !important;
+        }
+
+        /* Graphical Stepper Animations */
+        @keyframes scanLaser {
+            0%, 100% { top: 12%; opacity: 0.3; }
+            50% { top: 82%; opacity: 1; }
+        }
+        .animate-laser {
+            animation: scanLaser 2.2s ease-in-out infinite;
+        }
+
+        @keyframes dataPacket {
+            0% { transform: translateX(-18px) scale(0.8); opacity: 0; }
+            40% { opacity: 1; transform: translateX(0px) scale(1.1); }
+            100% { transform: translateX(18px) scale(0.8); opacity: 0; }
+        }
+        .animate-packet {
+            animation: dataPacket 1.8s infinite;
+        }
+    </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-full flex flex-col font-sans antialiased selection:bg-brand-500 selection:text-white">
+
+    <!-- Header Section -->
+    <header class="border-b border-slate-800/80 bg-slate-900/95 sticky top-0 z-40 backdrop-blur-md">
+        <div class="max-w-7xl mx-auto px-3.5 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-2">
+            <div class="flex items-center space-x-2.5 sm:space-x-3 overflow-hidden">
+                
+                <!-- Custom App Logo -->
+                <img src="appLogo.png" alt="appLogo" width="80">
+            </div>
+
+            <!-- Connection Status -->
+            <div class="flex items-center shrink-0">
+                <!-- Disconnected / Ready Badge -->
+                <div id="connectionBadge" class="flex items-center space-x-1.5 sm:space-x-2 bg-slate-900/90 px-2.5 sm:px-3 py-1.5 rounded-xl border border-slate-800 text-xs transition-all">
+                    <span class="w-2.5 h-2.5 rounded-full bg-amber-500 animate-pulse shrink-0" id="statusDot"></span>
+                    <span id="statusText" class="text-slate-300 font-medium truncate max-w-[90px] xs:max-w-[130px] sm:max-w-[200px] text-[11px] sm:text-xs">Initializing...</span>
+                </div>
+
+                <!-- Active Session Badge (Shown when connected) -->
+                <div id="activeSessionBadge" class="hidden items-center space-x-2 bg-brand-900/30 border border-brand-500/40 px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-xl transition-all">
+                    <div class="w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-full bg-emerald-400 animate-pulse shrink-0"></div>
+                    <div class="flex flex-col justify-center">
+                        <span class="text-[8px] sm:text-[9px] font-bold text-slate-300 uppercase tracking-wider leading-none mb-0.5">Active Partner</span>
+                        <span id="headerActivePeerId" class="text-[10px] sm:text-xs font-mono text-brand-400 leading-none truncate max-w-[80px] xs:max-w-[100px] sm:max-w-[150px]">None</span>
+                    </div>
+                    <button onclick="exitSession()" class="ml-1 sm:ml-2 pl-2 sm:pl-3 border-l border-brand-500/30 text-rose-400 hover:text-rose-300 transition shrink-0 h-full" title="Exit Session">
+                        <i class="fa-solid fa-right-from-bracket text-[11px] sm:text-sm"></i>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- Sandbox / Local Notice Banner -->
+    <div id="sandboxNotice" class="hidden bg-rose-950/90 border-b border-rose-800/50 px-3 py-2 text-[11px] sm:text-xs text-rose-200 text-center flex items-center justify-center gap-2">
+        <i class="fa-solid fa-circle-info text-brand-400 shrink-0"></i>
+        <span>Sandboxed iframe environment detected. Multi-Tab Local Bridge enabled for direct transfer.</span>
+    </div>
+
+    <!-- Main Content Container -->
+    <main class="flex-1 max-w-5xl w-full mx-auto px-3 sm:px-6 lg:px-8 py-6 sm:py-10 pb-24">
+
+        <!-- STEP 1: Online Connection View -->
+        <div id="connectionStepView" class="space-y-10">
+            
+            <!-- Top Connection Interface -->
+            <div class="max-w-xl mx-auto space-y-6">
+                <div class="text-center space-y-2">
+                    <h1 class="text-2xl sm:text-3xl font-bold tracking-tight text-white">Connect to Start Transfer</h1>
+                    <p class="text-xs sm:text-sm text-slate-400">Share your device code or connect to a partner to unlock direct file sharing.</p>
+                </div>
+
+                <!-- Unified Room Code & Partner Connection Card -->
+                <div class="glass-panel border border-slate-800 rounded-3xl p-6 sm:p-8 shadow-2xl relative overflow-hidden space-y-6">
+                    
+                    <!-- Section 1: Your Device Code -->
+                    <div>
+                        <div class="flex justify-between items-center mb-3">
+                            <h2 class="text-sm sm:text-base font-semibold text-white flex items-center gap-2">
+                                <i class="fa-solid fa-mobile-screen text-brand-400"></i> Your Device Code
+                            </h2>
+                            <button onclick="copyMyLink()" title="Copy Link" class="touch-action-btn text-xs bg-slate-800 hover:bg-slate-700 active:scale-95 border border-slate-700 text-slate-300 px-3 py-1.5 rounded-xl transition flex items-center gap-1.5">
+                                <i class="fa-solid fa-link text-brand-400"></i> Copy Link
+                            </button>
+                        </div>
+
+                        <div class="bg-slate-900/90 rounded-2xl p-4 border border-slate-800 flex items-center justify-between mb-2">
+                            <div class="truncate mr-2">
+                                <p class="text-[9px] sm:text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-0.5">Your Device Code</p>
+                                <p id="myPeerId" class="text-3xl sm:text-4xl font-mono font-bold text-brand-400 tracking-widest truncate">Generating...</p>
+                            </div>
+                            <div class="flex items-center gap-1.5 shrink-0">
+                                <button onclick="copyMyId()" class="touch-action-btn p-3 bg-slate-800 hover:bg-slate-700 active:scale-95 border border-slate-700 rounded-xl text-slate-300 hover:text-white transition" title="Copy Code">
+                                    <i class="fa-regular fa-copy text-base"></i>
+                                </button>
+                                <button onclick="toggleQRModal()" class="touch-action-btn p-3 bg-slate-800 hover:bg-slate-700 active:scale-95 border border-slate-700 rounded-xl text-slate-300 hover:text-white transition" title="Show QR Code">
+                                    <i class="fa-solid fa-qrcode text-base"></i>
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="flex items-center justify-between text-[11px] sm:text-xs text-slate-400">
+                            <span class="flex items-center gap-1.5 truncate">
+                                <i class="fa-solid fa-shield-halved text-emerald-400 shrink-0"></i> Peer-to-Peer Encrypted
+                            </span>
+                            <a href="#howToConnectSection" class="text-brand-400 hover:text-brand-300 underline underline-offset-2 flex items-center gap-1">
+                                <i class="fa-regular fa-circle-question"></i> How to connect?
+                            </a>
+                        </div>
+                    </div>
+
+                    <!-- Divider -->
+                    <div class="border-t border-slate-800 pt-2"></div>
+
+                    <!-- Section 2: Connect to Partner -->
+                    <div>
+                        <h2 class="text-sm sm:text-base font-semibold text-white mb-3 flex items-center gap-2">
+                            <i class="fa-solid fa-network-wired text-brand-400"></i> Connect to Partner
+                        </h2>
+
+                        <form onsubmit="connectToPeer(event)" class="space-y-3">
+                            <div>
+                                <label for="remoteIdInput" class="block text-xs font-medium text-slate-400 mb-1.5">Enter Partner's Device Code</label>
+                                <div class="flex flex-col xs:flex-row gap-2">
+                                    <input type="text" id="remoteIdInput" placeholder="e.g. 4821A" required
+                                        class="flex-1 min-w-0 bg-slate-900 border border-slate-700 focus:border-brand-500 focus:ring-1 focus:ring-brand-500 rounded-xl px-3.5 py-3 text-lg tracking-widest font-mono text-white placeholder-slate-600 outline-none transition uppercase">
+                                    <div class="flex items-center gap-2">
+                                        <button type="button" onclick="openCameraScanner()" title="Scan QR Code with Camera"
+                                            class="touch-action-btn flex-1 xs:flex-none bg-slate-800 hover:bg-slate-700 active:scale-95 border border-slate-700 text-brand-400 hover:text-brand-300 px-3.5 py-3 rounded-xl text-sm font-medium transition flex items-center justify-center gap-2">
+                                            <i class="fa-solid fa-camera text-base"></i>
+                                            <span class="xs:hidden text-xs text-slate-200">Camera Scan</span>
+                                        </button>
+                                        <button type="submit" id="connectBtn" 
+                                            class="touch-action-btn flex-1 xs:flex-none bg-brand-600 hover:bg-brand-500 active:scale-95 text-white font-medium px-5 py-3 rounded-xl text-sm transition flex items-center justify-center gap-2 shadow-lg shadow-brand-500/20 shrink-0">
+                                            <i class="fa-solid fa-plug"></i> Connect
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                        </form>
+                    </div>
+
+                </div>
+            </div>
+
+            <!-- ========================================================================= -->
+            <!-- FULL STEP-BY-STEP GRAPHICAL GUIDE SECTION AT THE BOTTOM                   -->
+            <!-- ========================================================================= -->
+            <div id="howToConnectSection" class="pt-4 scroll-mt-20">
+                <div class="glass-panel border border-slate-800/90 rounded-3xl p-5 sm:p-8 shadow-2xl relative overflow-hidden">
+                    
+                    <!-- Subtle ambient glow -->
+                    <div class="absolute -top-24 -right-24 w-64 h-64 bg-brand-500/10 rounded-full blur-3xl pointer-events-none"></div>
+                    <div class="absolute -bottom-24 -left-24 w-64 h-64 bg-emerald-500/10 rounded-full blur-3xl pointer-events-none"></div>
+
+                    <!-- Section Header -->
+                    <div class="text-center max-w-xl mx-auto mb-8">
+                        <h2 class="text-xl sm:text-2xl font-bold text-white tracking-tight">How to Connect Two Devices?</h2>
+                        <p class="text-xs sm:text-sm text-slate-400 mt-1">Follow these 4 visual steps to link phones, tablets, or computers in seconds.</p>
+                    </div>
+
+                    <!-- 4-Step Graphical Flow Grid -->
+                    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 relative">
+                        
+                        <!-- GRAPHICAL STEP 1: Open on Both Devices -->
+                        <div class="bg-slate-900/90 border border-slate-800 hover:border-slate-700 rounded-2xl p-4 flex flex-col justify-between transition-all duration-300 group hover:-translate-y-1 shadow-lg">
+                            <div>
+                                <!-- Step Header Badge -->
+                                <div class="flex items-center justify-between mb-3">
+                                    <span class="px-2.5 py-0.5 rounded-lg bg-slate-800 border border-slate-700 text-[10px] font-bold text-slate-300 uppercase tracking-wider">Step 01</span>
+                                    <span class="text-[10px] text-slate-500 font-mono">Both Devices</span>
+                                </div>
+
+                                <!-- Graphical Illustration Box -->
+                                <div class="h-36 bg-slate-950 rounded-xl border border-slate-800/90 p-3 flex items-center justify-center gap-3 relative overflow-hidden mb-4">
+                                    <!-- Mini Laptop Graphic -->
+                                    <div class="flex flex-col items-center">
+                                        <div class="w-16 h-11 rounded-t-md border-2 border-slate-600 bg-slate-900 p-1 flex flex-col justify-between">
+                                            <div class="flex items-center gap-0.5">
+                                                <span class="w-1 h-1 rounded-full bg-brand-400"></span>
+                                                <span class="w-6 h-1 rounded bg-slate-700"></span>
+                                            </div>
+                                            <div class="bg-slate-800 rounded px-1 py-0.5 text-[7px] font-mono text-brand-400 text-center font-bold tracking-wider">4821A</div>
+                                            <div class="w-full h-1 bg-slate-800 rounded"></div>
+                                        </div>
+                                        <div class="w-20 h-1.5 bg-slate-600 rounded-b-md"></div>
+                                        <span class="text-[8px] text-slate-400 mt-1 font-medium">Device A</span>
+                                    </div>
+
+                                    <!-- Wireless Sync Waves Graphic -->
+                                    <div class="flex flex-col items-center justify-center text-brand-400">
+                                        <i class="fa-solid fa-wifi text-xs animate-pulse"></i>
+                                    </div>
+
+                                    <!-- Mini Phone Graphic -->
+                                    <div class="flex flex-col items-center">
+                                        <div class="w-9 h-14 rounded-lg border-2 border-slate-600 bg-slate-900 p-1 flex flex-col justify-between">
+                                            <div class="w-3 h-0.5 bg-slate-700 mx-auto rounded"></div>
+                                            <div class="bg-slate-800 rounded py-0.5 text-[6px] font-mono text-emerald-400 text-center font-bold">9310B</div>
+                                            <div class="w-2 h-2 rounded-full border border-slate-700 mx-auto"></div>
+                                        </div>
+                                        <span class="text-[8px] text-slate-400 mt-1 font-medium">Device B</span>
+                                    </div>
+                                </div>
+
+                                <h3 class="text-sm font-bold text-white mb-1 flex items-center gap-1.5">
+                                    <i class="fa-solid fa-globe text-brand-400 text-xs"></i> Open Xfero
+                                </h3>
+                                <p class="text-[11px] text-slate-400 leading-relaxed">
+                                    Open this web page on both devices. Each screen automatically generates a unique <span class="text-slate-200 font-medium">5-character Device Code</span>.
+                                </p>
+                            </div>
+                            <div class="mt-3 pt-2.5 border-t border-slate-800/80 flex items-center justify-between text-[10px] text-slate-500">
+                                <span>No app install needed</span>
+                                <i class="fa-solid fa-arrow-right text-slate-600 group-hover:text-brand-400 group-hover:translate-x-0.5 transition"></i>
+                            </div>
+                        </div>
+
+                        <!-- GRAPHICAL STEP 2: Locate Code or QR -->
+                        <div class="bg-slate-900/90 border border-slate-800 hover:border-brand-500/40 rounded-2xl p-4 flex flex-col justify-between transition-all duration-300 group hover:-translate-y-1 shadow-lg">
+                            <div>
+                                <div class="flex items-center justify-between mb-3">
+                                    <span class="px-2.5 py-0.5 rounded-lg bg-brand-950 border border-brand-500/40 text-[10px] font-bold text-brand-400 uppercase tracking-wider">Step 02</span>
+                                    <span class="text-[10px] text-slate-500 font-mono">Device A</span>
+                                </div>
+
+                                <!-- Graphical Illustration Box -->
+                                <div class="h-36 bg-slate-950 rounded-xl border border-slate-800/90 p-3 flex flex-col justify-center relative overflow-hidden mb-4">
+                                    <!-- Mock UI Card showing Code & QR Button -->
+                                    <div class="bg-slate-900 border border-slate-700/80 rounded-xl p-2.5 shadow-inner">
+                                        <div class="text-[7px] font-bold uppercase tracking-wider text-slate-500 mb-0.5">Your Device Code</div>
+                                        <div class="flex items-center justify-between">
+                                            <span class="text-base font-mono font-bold text-brand-400 tracking-widest">4821A</span>
+                                            <div class="flex items-center gap-1">
+                                                <div class="w-6 h-6 rounded-lg bg-slate-800 border border-slate-700 flex items-center justify-center text-slate-300 text-[10px]">
+                                                    <i class="fa-regular fa-copy"></i>
+                                                </div>
+                                                <div class="w-6 h-6 rounded-lg bg-brand-600/30 border border-brand-500 flex items-center justify-center text-brand-400 text-[10px] animate-pulse">
+                                                    <i class="fa-solid fa-qrcode"></i>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <!-- Callout Labels -->
+                                    <div class="flex justify-between items-center mt-2 px-1 text-[9px] text-slate-400">
+                                        <span class="flex items-center gap-1"><i class="fa-solid fa-eye text-brand-400"></i> Read 5-Digit ID</span>
+                                        <span class="flex items-center gap-1"><i class="fa-solid fa-qrcode text-brand-400"></i> Or Tap QR</span>
+                                    </div>
+                                </div>
+
+                                <h3 class="text-sm font-bold text-white mb-1 flex items-center gap-1.5">
+                                    <i class="fa-solid fa-id-badge text-brand-400 text-xs"></i> View Code or QR
+                                </h3>
+                                <p class="text-[11px] text-slate-400 leading-relaxed">
+                                    On <span class="text-slate-200 font-medium">Device A</span>, check your 5-character code in the top box, or tap the <i class="fa-solid fa-qrcode text-slate-300"></i> button to display a scannable QR code.
+                                </p>
+                            </div>
+                            <div class="mt-3 pt-2.5 border-t border-slate-800/80 flex items-center justify-between text-[10px] text-slate-500">
+                                <span>3 ways to share</span>
+                                <i class="fa-solid fa-arrow-right text-slate-600 group-hover:text-brand-400 group-hover:translate-x-0.5 transition"></i>
+                            </div>
+                        </div>
+
+                        <!-- GRAPHICAL STEP 3: Enter Code or Scan on Partner -->
+                        <div class="bg-slate-900/90 border border-slate-800 hover:border-brand-500/40 rounded-2xl p-4 flex flex-col justify-between transition-all duration-300 group hover:-translate-y-1 shadow-lg">
+                            <div>
+                                <div class="flex items-center justify-between mb-3">
+                                    <span class="px-2.5 py-0.5 rounded-lg bg-brand-950 border border-brand-500/40 text-[10px] font-bold text-brand-400 uppercase tracking-wider">Step 03</span>
+                                    <span class="text-[10px] text-slate-500 font-mono">Device B</span>
+                                </div>
+
+                                <!-- Graphical Illustration Box -->
+                                <div class="h-36 bg-slate-950 rounded-xl border border-slate-800/90 p-2.5 flex flex-col justify-between relative overflow-hidden mb-4">
+                                    <!-- Mock Input Typing Graphic -->
+                                    <div class="bg-slate-900 border border-slate-700 rounded-lg p-1.5 flex items-center justify-between">
+                                        <div class="flex items-center gap-1 px-1.5 py-0.5 bg-slate-950 border border-brand-500/60 rounded text-[10px] font-mono text-white">
+                                            <span>4821A</span>
+                                            <span class="w-0.5 h-3 bg-brand-400 animate-ping"></span>
+                                        </div>
+                                        <span class="bg-brand-600 text-white text-[8px] font-bold px-2 py-1 rounded flex items-center gap-1">
+                                            <i class="fa-solid fa-plug"></i> Connect
+                                        </span>
+                                    </div>
+
+                                    <div class="text-center text-[8px] font-bold text-slate-500 uppercase tracking-widest">— OR SCAN QR —</div>
+
+                                    <!-- Mini Camera Viewfinder Graphic -->
+                                    <div class="h-12 w-24 mx-auto bg-slate-900 border border-slate-700 rounded-lg relative flex items-center justify-center overflow-hidden">
+                                        <i class="fa-solid fa-qrcode text-slate-500 text-lg"></i>
+                                        <!-- Corner Brackets -->
+                                        <div class="absolute top-1 left-1 w-2 h-2 border-t border-l border-brand-400"></div>
+                                        <div class="absolute top-1 right-1 w-2 h-2 border-t border-r border-brand-400"></div>
+                                        <div class="absolute bottom-1 left-1 w-2 h-2 border-b border-l border-brand-400"></div>
+                                        <div class="absolute bottom-1 right-1 w-2 h-2 border-b border-r border-brand-400"></div>
+                                        <!-- Animated Laser Line -->
+                                        <div class="absolute left-1 right-1 h-0.5 bg-brand-500 shadow-[0_0_6px_#8b5cf6] animate-laser"></div>
+                                    </div>
+                                </div>
+
+                                <h3 class="text-sm font-bold text-white mb-1 flex items-center gap-1.5">
+                                    <i class="fa-solid fa-plug-circle-check text-brand-400 text-xs"></i> Enter Code or Scan
+                                </h3>
+                                <p class="text-[11px] text-slate-400 leading-relaxed">
+                                    On <span class="text-slate-200 font-medium">Device B</span>, type Device A's code into <span class="text-slate-200">"Connect to Partner"</span> and hit Connect, or tap the <i class="fa-solid fa-camera text-brand-400"></i> camera icon to scan its QR.
+                                </p>
+                            </div>
+                            <div class="mt-3 pt-2.5 border-t border-slate-800/80 flex items-center justify-between text-[10px] text-slate-500">
+                                <span>Instant pairing</span>
+                                <i class="fa-solid fa-arrow-right text-slate-600 group-hover:text-brand-400 group-hover:translate-x-0.5 transition"></i>
+                            </div>
+                        </div>
+
+                        <!-- GRAPHICAL STEP 4: Direct P2P Transfer -->
+                        <div class="bg-slate-900/90 border border-slate-800 hover:border-emerald-500/40 rounded-2xl p-4 flex flex-col justify-between transition-all duration-300 group hover:-translate-y-1 shadow-lg">
+                            <div>
+                                <div class="flex items-center justify-between mb-3">
+                                    <span class="px-2.5 py-0.5 rounded-lg bg-emerald-950 border border-emerald-500/40 text-[10px] font-bold text-emerald-400 uppercase tracking-wider">Step 04</span>
+                                    <span class="text-[10px] text-emerald-400 font-mono flex items-center gap-1">
+                                        <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping"></span> Linked
+                                    </span>
+                                </div>
+
+                                <!-- Graphical Illustration Box -->
+                                <div class="h-36 bg-slate-950 rounded-xl border border-slate-800/90 p-3 flex flex-col justify-center items-center relative overflow-hidden mb-4">
+                                    <div class="flex items-center justify-between w-full px-2 mb-3">
+                                        <div class="w-9 h-9 rounded-xl bg-slate-900 border border-emerald-500/40 flex items-center justify-center text-emerald-400">
+                                            <i class="fa-solid fa-laptop text-sm"></i>
+                                        </div>
+
+                                        <!-- Animated P2P File Stream -->
+                                        <div class="flex-1 mx-2 relative h-6 flex items-center justify-center">
+                                            <div class="w-full border-t border-dashed border-emerald-500/40"></div>
+                                            <div class="absolute bg-emerald-500 text-slate-950 rounded-md px-1.5 py-0.5 text-[9px] font-bold flex items-center gap-1 shadow-md animate-packet">
+                                                <i class="fa-solid fa-file-arrow-up"></i>
+                                            </div>
+                                        </div>
+
+                                        <div class="w-9 h-9 rounded-xl bg-slate-900 border border-emerald-500/40 flex items-center justify-center text-emerald-400">
+                                            <i class="fa-solid fa-mobile-screen text-sm"></i>
+                                        </div>
+                                    </div>
+
+                                    <!-- Mock Progress Bar -->
+                                    <div class="w-full bg-slate-900 border border-slate-800 rounded-lg p-2">
+                                        <div class="flex justify-between text-[8px] text-slate-300 mb-1 font-mono">
+                                            <span>photo_hd.png</span>
+                                            <span class="text-emerald-400">100%</span>
+                                        </div>
+                                        <div class="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
+                                            <div class="w-full h-full bg-gradient-to-r from-brand-500 to-emerald-400 rounded-full"></div>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <h3 class="text-sm font-bold text-white mb-1 flex items-center gap-1.5">
+                                    <i class="fa-solid fa-bolt text-emerald-400 text-xs"></i> Send Files & Text
+                                </h3>
+                                <p class="text-[11px] text-slate-400 leading-relaxed">
+                                    Once connected, the transfer workspace unlocks automatically. Drop any file or paste text to beam it directly across!
+                                </p>
+                            </div>
+                            <div class="mt-3 pt-2.5 border-t border-slate-800/80 flex items-center justify-between text-[10px] text-emerald-400 font-medium">
+                                <span>Unlimited file size</span>
+                                <i class="fa-solid fa-circle-check"></i>
+                            </div>
+                        </div>
+
+                    </div>
+
+                    <!-- 3 Connection Methods Visual Comparison Bar -->
+                    <div class="mt-6 pt-6 border-t border-slate-800/80">
+                        <p class="text-[11px] font-bold uppercase tracking-wider text-slate-400 text-center mb-4">
+                            3 Ways You Can Pair Devices
+                        </p>
+                        <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+                            <!-- Method A -->
+                            <div class="bg-slate-900/60 border border-slate-800/90 rounded-2xl p-3.5 flex items-start gap-3">
+                                <div class="w-9 h-9 rounded-xl bg-brand-500/10 border border-brand-500/30 text-brand-400 flex items-center justify-center shrink-0 mt-0.5">
+                                    <i class="fa-solid fa-keyboard text-sm"></i>
+                                </div>
+                                <div>
+                                    <div class="flex items-center gap-1.5">
+                                        <h4 class="text-xs font-bold text-white">1. Type 5-Digit Code</h4>
+                                        <span class="text-[9px] px-1.5 py-0.2 bg-slate-800 text-slate-300 rounded font-mono">PC ↔ Phone</span>
+                                    </div>
+                                    <p class="text-[11px] text-slate-400 mt-0.5 leading-relaxed">
+                                        Type the 5-character code (e.g. <span class="text-brand-400 font-mono">4821A</span>) into the partner box and press <strong class="text-slate-200">Connect</strong>.
+                                    </p>
+                                </div>
+                            </div>
+
+                            <!-- Method B -->
+                            <div class="bg-slate-900/60 border border-slate-800/90 rounded-2xl p-3.5 flex items-start gap-3">
+                                <div class="w-9 h-9 rounded-xl bg-brand-500/10 border border-brand-500/30 text-brand-400 flex items-center justify-center shrink-0 mt-0.5">
+                                    <i class="fa-solid fa-qrcode text-sm"></i>
+                                </div>
+                                <div>
+                                    <div class="flex items-center gap-1.5">
+                                        <h4 class="text-xs font-bold text-white">2. Scan QR Code</h4>
+                                        <span class="text-[9px] px-1.5 py-0.2 bg-brand-950 text-brand-300 border border-brand-500/30 rounded font-mono">Fastest</span>
+                                    </div>
+                                    <p class="text-[11px] text-slate-400 mt-0.5 leading-relaxed">
+                                        Tap <i class="fa-solid fa-qrcode text-slate-200"></i> on Device A, then tap the <i class="fa-solid fa-camera text-brand-400"></i> button on Device B to scan and auto-connect.
+                                    </p>
+                                </div>
+                            </div>
+
+                            <!-- Method C -->
+                            <div class="bg-slate-900/60 border border-slate-800/90 rounded-2xl p-3.5 flex items-start gap-3">
+                                <div class="w-9 h-9 rounded-xl bg-brand-500/10 border border-brand-500/30 text-brand-400 flex items-center justify-center shrink-0 mt-0.5">
+                                    <i class="fa-solid fa-link text-sm"></i>
+                                </div>
+                                <div>
+                                    <div class="flex items-center gap-1.5">
+                                        <h4 class="text-xs font-bold text-white">3. Share Direct Link</h4>
+                                        <span class="text-[9px] px-1.5 py-0.2 bg-slate-800 text-slate-300 rounded font-mono">Remote</span>
+                                    </div>
+                                    <p class="text-[11px] text-slate-400 mt-0.5 leading-relaxed">
+                                        Click <strong class="text-slate-200">Copy Link</strong> and send it via chat or email. Opening the link pre-fills your room code!
+                                    </p>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                </div>
+            </div>
+        </div>
+
+        <!-- STEP 2: File Transfer & Management View -->
+        <div id="transferStepView" class="hidden space-y-6">
+            
+            <!-- SEND TAB CONTENT -->
+            <div id="sendView" class="space-y-6 block">
+                
+                <!-- Instant Text / Notes Share Card -->
+                <div class="glass-panel border border-slate-800 rounded-2xl p-4 sm:p-6 shadow-xl">
+                    <div class="flex gap-2.5">
+                        <textarea id="textShareInput" rows="2" placeholder="Type or paste links, notes, messages..." 
+                            class="flex-1 bg-slate-900 border border-slate-700 rounded-xl p-3 text-xs text-white placeholder-slate-500 focus:border-brand-500 outline-none resize-none transition"></textarea>
+                        
+                        <button onclick="sendQuickText()" title="Send Text" class="touch-action-btn self-stretch bg-brand-600 hover:bg-brand-500 active:scale-95 text-white px-5 rounded-xl transition flex items-center justify-center shrink-0 shadow-lg shadow-brand-500/20">
+                            <i class="fa-solid fa-paper-plane text-xl"></i>
+                        </button>
+                    </div>
+                </div>
+
+                <div class="glass-panel border border-slate-800 rounded-2xl p-4 sm:p-6 shadow-xl">
+                    <div id="dropZone" ondragover="handleDragOver(event)" ondragleave="handleDragLeave(event)" ondrop="handleDrop(event)"
+                        class="border-2 border-dashed border-slate-700 hover:border-brand-500/70 rounded-2xl p-5 sm:p-8 text-center transition-all duration-200 bg-slate-900/50 relative group">
+                        
+                        <input type="file" id="fileInput" multiple onchange="handleFileSelect(event)" class="absolute inset-0 opacity-0 cursor-pointer w-full h-full z-10 hidden">
+                        
+                        <div class="w-12 h-12 sm:w-16 sm:h-16 bg-slate-800/90 rounded-2xl flex items-center justify-center mx-auto mb-3 border border-slate-700/80 group-hover:scale-105 transition duration-300 shadow-lg group-hover:border-brand-500">
+                            <i class="fa-solid fa-cloud-arrow-up text-2xl sm:text-3xl text-brand-400"></i>
+                        </div>
+                        <h3 class="text-sm sm:text-base font-semibold text-white mb-1">Tap or Drop files here to send</h3>
+                        <p class="text-[11px] sm:text-xs text-slate-400 mb-6">Documents, archives, PDFs, images or videos</p>
+
+                        <!-- Centered Browse Device Button -->
+                        <div class="flex justify-center relative z-20 mt-4 w-full max-w-xs mx-auto">
+                            <button type="button" onclick="document.getElementById('fileInput').click()" class="touch-action-btn bg-slate-800 hover:bg-slate-700 active:scale-95 border border-slate-700 text-slate-200 text-sm font-medium px-6 py-3 rounded-xl cursor-pointer transition flex items-center justify-center gap-2 w-full text-center shadow-md">
+                                <i class="fa-solid fa-folder-open text-brand-400 text-lg"></i>
+                                <span>Browse Device</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <div id="fileQueueSection" class="mt-4 sm:mt-5 hidden">
+                        <div class="flex justify-between items-center mb-2.5">
+                            <h4 class="text-xs font-bold uppercase text-slate-300 tracking-wider">Queue (<span id="fileQueueCount">0</span>)</h4>
+                            <button onclick="clearFileQueue()" class="text-xs text-red-400 hover:text-red-300 transition p-1">Clear queue</button>
+                        </div>
+                        <div id="fileQueueList" class="space-y-2 max-h-48 overflow-y-auto pr-1"></div>
+                        <div class="mt-4 flex justify-end">
+                            <button onclick="sendQueuedFiles()" id="sendFilesBtn" disabled
+                                class="touch-action-btn bg-brand-600 hover:bg-brand-500 disabled:bg-slate-800 disabled:text-slate-500 text-white font-semibold px-6 py-2.5 rounded-xl text-sm transition flex items-center gap-2 shadow-lg shadow-brand-500/20 active:scale-95 w-full xs:w-auto justify-center">
+                                <i class="fa-solid fa-share-nodes"></i> Start Transfer
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <div id="activeUploadsCard" class="glass-panel border border-slate-800 rounded-2xl p-4 sm:p-6 shadow-xl hidden">
+                    <h2 class="text-sm sm:text-base font-semibold text-white mb-3.5 flex items-center gap-2">
+                        <i class="fa-solid fa-arrow-up text-brand-400"></i> Active Uploads
+                    </h2>
+                    <div id="activeUploadsList" class="space-y-3"></div>
+                </div>
+
+                <!-- Sent Activity & History Log (Tabs) -->
+                <div class="glass-panel border border-slate-800 rounded-2xl p-4 sm:p-6 shadow-xl">
+                    <div class="flex justify-between items-center mb-4 flex-wrap gap-2">
+                        <div class="flex items-center gap-3">
+                            <h2 class="text-sm sm:text-base font-semibold text-white flex items-center gap-2 mr-1">
+                                <i class="fa-solid fa-clock-rotate-left text-brand-400"></i> Sent
+                            </h2>
+                            <!-- Sub Tabs -->
+                            <div class="flex bg-slate-900 rounded-lg p-0.5 border border-slate-800">
+                                <button onclick="switchHistoryTab('sent', 'file')" id="sentTab-file" class="relative px-2.5 py-1 text-[10px] font-medium rounded-md text-white bg-slate-700 transition">
+                                    Files <span id="sentBadge-file" class="ml-1 bg-brand-500 px-1.5 py-0.5 rounded-full text-[8px] text-white">0</span>
+                                </button>
+                                <button onclick="switchHistoryTab('sent', 'text')" id="sentTab-text" class="relative px-2.5 py-1 text-[10px] font-medium rounded-md text-slate-400 hover:text-white transition">
+                                    Text <span id="sentBadge-text" class="ml-1 bg-slate-700 px-1.5 py-0.5 rounded-full text-[8px] text-slate-300">0</span>
+                                </button>
+                            </div>
+                        </div>
+                        <button onclick="clearHistory('sent')" class="text-xs text-slate-400 hover:text-white transition p-1">Clear Log</button>
+                    </div>
+
+                    <div id="sentHistoryList" class="grid grid-cols-2 xs:grid-cols-3 sm:grid-cols-4 gap-2.5">
+                        <p class="col-span-full text-xs text-slate-500 italic text-center py-6 sm:py-8">No files sent yet.</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- RECEIVE TAB CONTENT -->
+            <div id="receiveView" class="space-y-6 hidden">
+                <div id="activeDownloadsCard" class="glass-panel border border-slate-800 rounded-2xl p-4 sm:p-6 shadow-xl hidden">
+                    <h2 class="text-sm sm:text-base font-semibold text-white mb-3.5 flex items-center gap-2">
+                        <i class="fa-solid fa-arrow-down text-emerald-400 animate-bounce"></i> Active Downloads
+                    </h2>
+                    <div id="activeDownloadsList" class="space-y-3"></div>
+                </div>
+
+                <!-- Received Activity & History Log (Tabs) -->
+                <div class="glass-panel border border-slate-800 rounded-2xl p-4 sm:p-6 shadow-xl">
+                    <div class="flex justify-between items-center mb-4 flex-wrap gap-2">
+                        <div class="flex items-center gap-3">
+                            <h2 class="text-sm sm:text-base font-semibold text-white flex items-center gap-2 mr-1">
+                                <i class="fa-solid fa-clock-rotate-left text-brand-400"></i> Received
+                            </h2>
+                            <!-- Sub Tabs -->
+                            <div class="flex bg-slate-900 rounded-lg p-0.5 border border-slate-800">
+                                <button onclick="switchHistoryTab('received', 'file')" id="receivedTab-file" class="relative px-2.5 py-1 text-[10px] font-medium rounded-md text-white bg-slate-700 transition">
+                                    Files <span id="receivedBadge-file" class="ml-1 bg-emerald-500 px-1.5 py-0.5 rounded-full text-[8px] text-white">0</span>
+                                </button>
+                                <button onclick="switchHistoryTab('received', 'text')" id="receivedTab-text" class="relative px-2.5 py-1 text-[10px] font-medium rounded-md text-slate-400 hover:text-white transition">
+                                    Text <span id="receivedBadge-text" class="ml-1 bg-slate-700 px-1.5 py-0.5 rounded-full text-[8px] text-slate-300">0</span>
+                                </button>
+                            </div>
+                        </div>
+                        <button onclick="clearHistory('received')" class="text-xs text-slate-400 hover:text-white transition p-1">Clear Log</button>
+                    </div>
+
+                    <div id="receivedHistoryList" class="grid grid-cols-2 xs:grid-cols-3 sm:grid-cols-4 gap-2.5">
+                        <p class="col-span-full text-xs text-slate-500 italic text-center py-6 sm:py-8">No files received yet.</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- Bottom Navigation Tabs -->
+    <nav id="bottomNav" class="fixed bottom-0 left-0 right-0 bg-slate-900/95 backdrop-blur-md border-t border-slate-800/80 z-40 hidden" style="padding-bottom: env(safe-area-inset-bottom);">
+        <div class="flex max-w-4xl mx-auto h-16">
+            <button onclick="switchTab('send')" id="navSend" class="flex-1 flex flex-col items-center justify-center text-brand-500 bg-slate-800/50 border-t-2 border-brand-500 gap-1 transition-all duration-200">
+                <i class="fa-solid fa-cloud-arrow-up text-lg"></i>
+                <span class="text-[10px] font-medium uppercase tracking-wider">Send File</span>
+            </button>
+            <div class="w-px bg-slate-800 my-2"></div>
+            <button onclick="switchTab('receive')" id="navReceive" class="flex-1 flex flex-col items-center justify-center text-slate-500 border-t-2 border-transparent hover:text-slate-300 gap-1 transition-all duration-200">
+                <i class="fa-solid fa-download text-lg"></i>
+                <span class="text-[10px] font-medium uppercase tracking-wider">Received Files</span>
+            </button>
+        </div>
+    </nav>
+
+    <!-- Footer -->
+    <footer class="border-t border-slate-800/80 py-4 text-center text-[11px] sm:text-xs text-slate-500 px-4 mt-auto mb-16">
+        Xfero &bull; Secure Encrypted Direct Data Transfer System
+    </footer>
+
+    <!-- Modals -->
+    <div id="connectionPopupModal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-md z-50 flex items-center justify-center hidden p-4">
+        <div class="glass-panel border border-emerald-500/40 rounded-3xl p-6 max-w-sm w-full text-center relative shadow-2xl space-y-4">
+            <div class="w-14 h-14 bg-emerald-500/20 text-emerald-400 rounded-2xl flex items-center justify-center mx-auto border border-emerald-500/30 text-2xl animate-bounce">
+                <i class="fa-solid fa-link"></i>
+            </div>
+            <div>
+                <h3 class="text-lg font-bold text-white mb-1">Partner Connected!</h3>
+                <p id="popupPeerText" class="text-xs text-slate-300">Successfully connected to device.</p>
+            </div>
+            <button onclick="closeConnectionPopup()" class="touch-action-btn w-full bg-brand-600 hover:bg-brand-500 text-white font-medium py-2.5 rounded-xl text-xs transition active:scale-95 shadow-lg shadow-brand-500/20">
+                Proceed to File Transfer
+            </button>
+        </div>
+    </div>
+
+    <div id="qrModal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-md z-50 flex items-center justify-center hidden p-4">
+        <div class="glass-panel border border-slate-700 rounded-3xl p-5 sm:p-6 max-w-sm w-full text-center relative shadow-2xl max-h-[90vh] overflow-y-auto">
+            <button onclick="toggleQRModal()" class="touch-action-btn absolute top-3.5 right-3.5 text-slate-400 hover:text-white text-xl p-2">
+                <i class="fa-solid fa-xmark"></i>
+            </button>
+            <h3 class="text-base sm:text-lg font-bold text-white mb-1">Scan Room Code</h3>
+            <p class="text-xs text-slate-400 mb-4">Scan with in-app scanner or standard mobile camera</p>
+
+            <div class="bg-white p-3.5 sm:p-4 rounded-2xl inline-block shadow-inner mb-3.5">
+                <div id="qrcode" class="flex justify-center"></div>
+            </div>
+
+            <p id="qrCodeText" class="font-mono text-xs sm:text-sm text-brand-400 break-all select-all font-semibold px-2"></p>
+        </div>
+    </div>
+
+    <div id="qrScannerModal" class="fixed inset-0 bg-slate-950/85 backdrop-blur-md z-50 flex items-center justify-center hidden p-3 sm:p-4">
+        <div class="glass-panel border border-slate-700 rounded-3xl p-4 sm:p-6 max-w-md w-full text-center relative shadow-2xl">
+            <button onclick="closeCameraScanner()" class="touch-action-btn absolute top-3.5 right-3.5 text-slate-400 hover:text-white text-xl p-2">
+                <i class="fa-solid fa-xmark"></i>
+            </button>
+
+            <h3 class="text-base sm:text-lg font-bold text-white mb-1 flex items-center justify-center gap-2">
+                <i class="fa-solid fa-camera text-brand-400"></i> Camera QR Scanner
+            </h3>
+            <p class="text-xs text-slate-400 mb-3">Point camera at an Xfero room code</p>
+
+            <div id="cameraAlert" class="hidden mb-3 bg-amber-950/80 border border-amber-700/60 p-2.5 rounded-xl text-amber-200 text-xs text-left flex items-start gap-2">
+                <i class="fa-solid fa-triangle-exclamation text-amber-400 shrink-0 mt-0.5"></i>
+                <span id="cameraAlertText">Please allow camera permissions in your browser.</span>
+            </div>
+
+            <div class="relative rounded-2xl overflow-hidden border border-slate-700 bg-slate-950 min-h-[220px] flex items-center justify-center mb-3">
+                <div id="qrReader" class="w-full"></div>
+            </div>
+
+            <div class="flex items-center justify-center gap-2 mb-3">
+                <button type="button" onclick="switchCameraFacingMode()" class="touch-action-btn bg-slate-800 hover:bg-slate-700 active:scale-95 border border-slate-700 text-slate-200 px-3.5 py-2 rounded-xl text-xs font-medium transition flex items-center gap-2">
+                    <i class="fa-solid fa-arrows-rotate text-brand-400"></i> Switch Camera
+                </button>
+            </div>
+
+            <button onclick="closeCameraScanner()" class="touch-action-btn w-full bg-slate-800 hover:bg-slate-700 text-slate-300 font-medium py-2.5 rounded-xl text-xs transition active:scale-95">
+                Close
+            </button>
+        </div>
+    </div>
+
+    <!-- Toast Notification Container -->
+    <div id="toastContainer" class="fixed bottom-4 right-4 left-4 sm:left-auto sm:max-w-md z-50 space-y-2 pointer-events-none mb-16"></div>
+
+    <!-- Main Logic Script -->
+    <script>
+        let peer = null;
+        let myId = '';
+        let activeConnections = {}; 
+        let fileQueue = [];
+        let historyLog = [];
+        let broadcastChannel = null;
+        let isSandboxMode = false;
+        
+        let html5QrcodeScanner = null;
+        let currentFacingMode = "environment"; 
+
+        const CHUNK_SIZE = 64 * 1024;
+        let activeTransfers = {};
+
+        // Track active sub-tabs in history
+        let activeHistoryTabs = {
+            sent: 'file',
+            received: 'file'
+        };
+
+        window.onload = function() {
+            initBroadcastChannel();
+            initPeer();
+            renderHistory();
+        };
+
+        // --- PWA Service Worker Registration ---
+        if ('serviceWorker' in navigator) {
+            window.addEventListener('load', () => {
+                navigator.serviceWorker.register('sw.js')
+                    .then(reg => console.log('PWA Service Worker registered'))
+                    .catch(err => console.warn('PWA Service Worker registration failed:', err));
+            });
+        }
+        // ---------------------------------------
+
+        function switchHistoryTab(direction, type) {
+            activeHistoryTabs[direction] = type;
+            const badgeColor = direction === 'sent' ? 'bg-brand-500' : 'bg-emerald-500';
+            
+            const tabFile = document.getElementById(`${direction}Tab-file`);
+            const tabText = document.getElementById(`${direction}Tab-text`);
+            const badgeFile = document.getElementById(`${direction}Badge-file`);
+            const badgeText = document.getElementById(`${direction}Badge-text`);
+
+            if (type === 'file') {
+                tabFile.className = "relative px-2.5 py-1 text-[10px] font-medium rounded-md text-white bg-slate-700 transition";
+                badgeFile.className = `ml-1 ${badgeColor} px-1.5 py-0.5 rounded-full text-[8px] text-white`;
+                
+                tabText.className = "relative px-2.5 py-1 text-[10px] font-medium rounded-md text-slate-400 hover:text-white transition";
+                badgeText.className = "ml-1 bg-slate-700 px-1.5 py-0.5 rounded-full text-[8px] text-slate-300";
+            } else {
+                tabText.className = "relative px-2.5 py-1 text-[10px] font-medium rounded-md text-white bg-slate-700 transition";
+                badgeText.className = `ml-1 ${badgeColor} px-1.5 py-0.5 rounded-full text-[8px] text-white`;
+                
+                tabFile.className = "relative px-2.5 py-1 text-[10px] font-medium rounded-md text-slate-400 hover:text-white transition";
+                badgeFile.className = "ml-1 bg-slate-700 px-1.5 py-0.5 rounded-full text-[8px] text-slate-300";
+            }
+            
+            renderHistory();
+        }
+
+        function generateRoomCode() {
+            let code = '';
+            for (let i = 0; i < 4; i++) {
+                code += Math.floor(Math.random() * 10).toString();
+            }
+            const letter = String.fromCharCode(65 + Math.floor(Math.random() * 26));
+            const insertPos = Math.floor(Math.random() * 5);
+            return code.slice(0, insertPos) + letter + code.slice(insertPos);
+        }
+
+        function switchTab(tab) {
+            const sendView = document.getElementById('sendView');
+            const receiveView = document.getElementById('receiveView');
+            const navSend = document.getElementById('navSend');
+            const navReceive = document.getElementById('navReceive');
+
+            const activeClass = "flex-1 flex flex-col items-center justify-center text-brand-500 bg-slate-800/50 border-t-2 border-brand-500 gap-1 transition-all duration-200";
+            const inactiveClass = "flex-1 flex flex-col items-center justify-center text-slate-500 border-t-2 border-transparent hover:text-slate-300 gap-1 transition-all duration-200";
+
+            if (tab === 'send') {
+                sendView.classList.remove('hidden');
+                receiveView.classList.add('hidden');
+                navSend.className = activeClass;
+                navReceive.className = inactiveClass;
+            } else {
+                receiveView.classList.remove('hidden');
+                sendView.classList.add('hidden');
+                navReceive.className = activeClass;
+                navSend.className = inactiveClass;
+            }
+        }
+
+        function initBroadcastChannel() {
+            try {
+                if ('BroadcastChannel' in window) {
+                    broadcastChannel = new BroadcastChannel('air_transfer_local_channel');
+                    broadcastChannel.onmessage = (event) => {
+                        handleBroadcastMessage(event.data);
+                    };
+                }
+            } catch(e) {
+                console.warn('BroadcastChannel notice:', e);
+            }
+        }
+
+        function initPeer() {
+            updateStatus('connecting', 'Connecting...');
+            myId = generateRoomCode();
+            document.getElementById('myPeerId').innerText = myId;
+            generateQRCode();
+
+            try {
+                peer = new Peer(myId, {
+                    debug: 1,
+                    config: {
+                        iceServers: [
+                            { urls: 'stun:stun.l.google.com:19302' },
+                            { urls: 'stun:stun1.l.google.com:19302' },
+                            { urls: 'stun:stun2.l.google.com:19302' }
+                        ]
+                    }
+                });
+
+                peer.on('open', (id) => {
+                    myId = id;
+                    document.getElementById('myPeerId').innerText = myId;
+                    updateStatus('ready', 'Ready for Connection');
+                    generateQRCode();
+                    checkURLParams();
+                    
+                    if (broadcastChannel) {
+                        broadcastChannel.postMessage({ type: 'presence-announce', peerId: myId });
+                    }
+                });
+
+                peer.on('connection', (conn) => {
+                    if (Object.keys(activeConnections).length >= 1) {
+                        conn.on('open', () => {
+                            conn.send({ type: 'text-message', content: 'Connection declined: Device is already connected to another partner.', timestamp: new Date() });
+                            setTimeout(() => conn.close(), 1000);
+                        });
+                        return;
+                    }
+                    setupConnectionListeners(conn);
+                });
+
+                peer.on('disconnected', () => {
+                    if (!isSandboxMode) {
+                        updateStatus('error', 'Reconnecting...');
+                        peer.reconnect();
+                    }
+                });
+
+                peer.on('error', (err) => {
+                    if (err.type === 'disconnected' || err.toString().includes('SecurityError') || err.toString().includes('WebSocket')) {
+                        enableSandboxFallback();
+                    } else if (err.type === 'peer-not-found') {
+                        showToast('Partner Room Code not found. Check code.', 'error');
+                    } else {
+                        showToast(`Notice: ${err.type || 'Connection update'}`, 'info');
+                    }
+                });
+            } catch (err) {
+                enableSandboxFallback();
+            }
+        }
+
+        function enableSandboxFallback() {
+            isSandboxMode = true;
+            document.getElementById('sandboxNotice').classList.remove('hidden');
+            updateStatus('ready', 'Local Tab Bridge Active');
+
+            if (broadcastChannel) {
+                broadcastChannel.postMessage({ type: 'presence-announce', peerId: myId });
+            }
+        }
+
+        function handleBroadcastMessage(data) {
+            if (!data) return;
+            if (data.type === 'presence-announce' && data.peerId !== myId) {
+                showToast(`Discovered local tab: ${data.peerId}`, 'info');
+            }
+            if (data.targetPeerId !== myId) return;
+
+            if (data.type === 'tab-connect-request') {
+                if (Object.keys(activeConnections).length >= 1) return;
+                registerLocalTabPeer(data.senderPeerId);
+                broadcastChannel.postMessage({
+                    type: 'tab-connect-ack',
+                    senderPeerId: myId,
+                    targetPeerId: data.senderPeerId
+                });
+            } else if (data.type === 'tab-connect-ack') {
+                registerLocalTabPeer(data.senderPeerId);
+            } else if (data.type === 'file-data') {
+                handleIncomingData(data.payload, data.senderPeerId);
+            }
+        }
+
+        function registerLocalTabPeer(peerId) {
+            if (!activeConnections[peerId]) {
+                activeConnections[peerId] = {
+                    peer: peerId,
+                    isTabBridge: true,
+                    send: (payload) => {
+                        if (broadcastChannel) {
+                            broadcastChannel.postMessage({
+                                type: 'file-data',
+                                senderPeerId: myId,
+                                targetPeerId: peerId,
+                                payload: payload
+                            });
+                        }
+                    },
+                    close: () => {
+                        delete activeConnections[peerId];
+                        updatePeersUI();
+                        if (Object.keys(activeConnections).length === 0) {
+                            backToConnectionStep();
+                        }
+                    }
+                };
+                updatePeersUI();
+                triggerConnectionPopup(peerId);
+                document.getElementById('remoteIdInput').value = '';
+                updateStatus('connected', 'Connected');
+            }
+        }
+
+        function connectToPeer(e) {
+            if (e) e.preventDefault();
+            
+            if (Object.keys(activeConnections).length >= 1) {
+                showToast('Only one connection is allowed at a time. Please exit current session first.', 'warning');
+                return;
+            }
+
+            const remoteId = document.getElementById('remoteIdInput').value.trim().toUpperCase();
+
+            if (!remoteId) return;
+            if (remoteId === myId) {
+                showToast('Cannot connect to your own device code', 'warning');
+                return;
+            }
+
+            showToast(`Connecting to ${remoteId}...`, 'info');
+
+            if (isSandboxMode || !peer || peer.disconnected) {
+                if (broadcastChannel) {
+                    broadcastChannel.postMessage({
+                        type: 'tab-connect-request',
+                        senderPeerId: myId,
+                        targetPeerId: remoteId
+                    });
+                    setTimeout(() => {
+                        if (!activeConnections[remoteId]) {
+                            showToast(`Partner '${remoteId}' not detected on local machine`, 'warning');
+                        }
+                    }, 1500);
+                }
+                return;
+            }
+
+            try {
+                const conn = peer.connect(remoteId, { reliable: true });
+                setupConnectionListeners(conn);
+            } catch(err) {
+                enableSandboxFallback();
+                connectToPeer();
+            }
+        }
+
+        function setupConnectionListeners(conn) {
+            conn.on('open', () => {
+                activeConnections[conn.peer] = conn;
+                updatePeersUI();
+                triggerConnectionPopup(conn.peer);
+                document.getElementById('remoteIdInput').value = '';
+                updateStatus('connected', 'Connected');
+            });
+
+            conn.on('data', (data) => {
+                handleIncomingData(data, conn.peer);
+            });
+
+            conn.on('close', () => {
+                delete activeConnections[conn.peer];
+                updatePeersUI();
+                showToast(`Disconnected from ${conn.peer}`, 'info');
+                if (Object.keys(activeConnections).length === 0) {
+                    updateStatus('ready', isSandboxMode ? 'Local Tab Bridge Active' : 'Ready for Connection');
+                    backToConnectionStep();
+                }
+            });
+
+            conn.on('error', (err) => {
+                console.error('Data connection error:', err);
+                showToast(`Connection alert: ${conn.peer}`, 'error');
+            });
+        }
+
+        function triggerConnectionPopup(peerId) {
+            document.getElementById('popupPeerText').innerText = `Successfully connected to partner: ${peerId}`;
+            document.getElementById('connectionPopupModal').classList.remove('hidden');
+        }
+
+        function closeConnectionPopup() {
+            document.getElementById('connectionPopupModal').classList.add('hidden');
+            switchToTransferStep();
+        }
+
+        function switchToTransferStep() {
+            const keys = Object.keys(activeConnections);
+            if (keys.length > 0) {
+                document.getElementById('headerActivePeerId').innerText = keys.join(', ');
+            }
+            
+            // Toggle view panels
+            document.getElementById('connectionStepView').classList.add('hidden');
+            document.getElementById('transferStepView').classList.remove('hidden');
+            document.getElementById('bottomNav').classList.remove('hidden');
+
+            // Swap header status elements
+            document.getElementById('connectionBadge').classList.add('hidden');
+            document.getElementById('activeSessionBadge').classList.remove('hidden');
+            document.getElementById('activeSessionBadge').classList.add('flex');
+
+            switchTab('send');
+        }
+
+        function backToConnectionStep() {
+            // Toggle view panels
+            document.getElementById('transferStepView').classList.add('hidden');
+            document.getElementById('connectionStepView').classList.remove('hidden');
+            document.getElementById('bottomNav').classList.add('hidden');
+
+            // Swap header status elements back
+            document.getElementById('activeSessionBadge').classList.add('hidden');
+            document.getElementById('activeSessionBadge').classList.remove('flex');
+            document.getElementById('connectionBadge').classList.remove('hidden');
+        }
+
+        function exitSession() {
+            const peers = Object.values(activeConnections);
+            for (let conn of peers) {
+                conn.close();
+            }
+            activeConnections = {};
+            activeTransfers = {};
+            
+            document.getElementById('activeUploadsList').innerHTML = '';
+            document.getElementById('activeDownloadsList').innerHTML = '';
+            document.getElementById('activeUploadsCard').classList.add('hidden');
+            document.getElementById('activeDownloadsCard').classList.add('hidden');
+
+            updatePeersUI();
+            backToConnectionStep();
+            updateStatus('ready', isSandboxMode ? 'Local Tab Bridge Active' : 'Ready for Connection');
+            showToast('Exited session securely.', 'success');
+        }
+
+        function updatePeersUI() {
+            const sendBtn = document.getElementById('sendFilesBtn');
+            if (sendBtn) sendBtn.disabled = (Object.keys(activeConnections).length === 0);
+        }
+
+        async function openCameraScanner() {
+            const modal = document.getElementById('qrScannerModal');
+            const alertBox = document.getElementById('cameraAlert');
+            const alertText = document.getElementById('cameraAlertText');
+            
+            modal.classList.remove('hidden');
+            alertBox.classList.add('hidden');
+
+            if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+                alertBox.classList.remove('hidden');
+                alertText.innerText = "Camera access is restricted or not supported by this browser protocol.";
+                return;
+            }
+
+            startCameraInstance(currentFacingMode);
+        }
+
+        async function startCameraInstance(facingMode) {
+            const alertBox = document.getElementById('cameraAlert');
+            const alertText = document.getElementById('cameraAlertText');
+
+            if (html5QrcodeScanner) {
+                try {
+                    await html5QrcodeScanner.stop();
+                } catch(e) {}
+            }
+
+            try {
+                html5QrcodeScanner = new Html5Qrcode("qrReader");
+                const config = { fps: 10, qrbox: { width: 220, height: 220 } };
+
+                await html5QrcodeScanner.start(
+                    { facingMode: facingMode },
+                    config,
+                    onScanSuccess,
+                    (errorMessage) => {}
+                );
+            } catch (err) {
+                console.warn("Camera start warning:", err);
+                alertBox.classList.remove('hidden');
+                if (err.toString().includes('NotAllowedError') || err.toString().includes('Permission')) {
+                    alertText.innerText = "Camera permission denied. Please allow camera permissions in browser settings.";
+                } else if (err.toString().includes('NotFoundError')) {
+                    alertText.innerText = "No camera hardware detected on this device.";
+                } else {
+                    alertText.innerText = "Unable to start camera. Verify camera permissions and reload.";
+                }
+            }
+        }
+
+        function switchCameraFacingMode() {
+            currentFacingMode = (currentFacingMode === "environment") ? "user" : "environment";
+            startCameraInstance(currentFacingMode);
+            showToast(`Switched to ${currentFacingMode === "user" ? "Front" : "Back"} Camera`, 'info');
+        }
+
+        function onScanSuccess(decodedText) {
+            let roomId = decodedText.trim();
+
+            if (roomId.includes('room=')) {
+                try {
+                    const parsedUrl = new URL(roomId);
+                    roomId = parsedUrl.searchParams.get('room') || roomId;
+                } catch(e) {
+                    const match = roomId.match(/room=([a-zA-Z0-9]+)/);
+                    if (match) roomId = match[1];
+                }
+            } else if (roomId.includes('?')) {
+                const match = roomId.match(/([a-zA-Z0-9]{5})/);
+                if (match) roomId = match[1];
+            }
+
+            roomId = roomId.toUpperCase();
+            document.getElementById('remoteIdInput').value = roomId;
+            closeCameraScanner();
+            showToast(`Room code scanned: ${roomId}`, 'success');
+            connectToPeer();
+        }
+
+        async function closeCameraScanner() {
+            if (html5QrcodeScanner) {
+                try {
+                    await html5QrcodeScanner.stop();
+                } catch(e) {}
+            }
+            document.getElementById('qrScannerModal').classList.add('hidden');
+        }
+
+        function handleDragOver(e) {
+            e.preventDefault();
+            const dropZone = document.getElementById('dropZone');
+            if (dropZone) dropZone.classList.add('drag-active');
+        }
+
+        function handleDragLeave(e) {
+            e.preventDefault();
+            const dropZone = document.getElementById('dropZone');
+            if (dropZone) dropZone.classList.remove('drag-active');
+        }
+
+        function handleDrop(e) {
+            e.preventDefault();
+            const dropZone = document.getElementById('dropZone');
+            if (dropZone) dropZone.classList.remove('drag-active');
+            if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+                addFilesToQueue(e.dataTransfer.files);
+            }
+        }
+
+        function handleFileSelect(e) {
+            if (e.target.files && e.target.files.length > 0) {
+                addFilesToQueue(e.target.files);
+            }
+        }
+
+        function addFilesToQueue(files) {
+            for (let file of files) {
+                fileQueue.push({
+                    id: 'f_' + Math.random().toString(36).substring(2, 9),
+                    file: file
+                });
+            }
+            renderFileQueue();
+        }
+
+        function renderFileQueue() {
+            const queueSection = document.getElementById('fileQueueSection');
+            const queueList = document.getElementById('fileQueueList');
+            const queueCount = document.getElementById('fileQueueCount');
+            const sendBtn = document.getElementById('sendFilesBtn');
+
+            if (!queueSection) return;
+
+            if (fileQueue.length === 0) {
+                queueSection.classList.add('hidden');
+                return;
+            }
+
+            queueSection.classList.remove('hidden');
+            queueCount.innerText = fileQueue.length;
+
+            queueList.innerHTML = fileQueue.map(item => `
+                <div class="flex items-center justify-between bg-slate-900 border border-slate-800 rounded-xl p-3 text-xs">
+                    <div class="flex items-center space-x-3 overflow-hidden">
+                        <i class="${getFileIcon(item.file.name)} text-brand-400 text-lg shrink-0"></i>
+                        <div class="truncate">
+                            <p class="font-medium text-slate-200 truncate">${escapeHtml(item.file.name)}</p>
+                            <p class="text-slate-500">${formatBytes(item.file.size)}</p>
+                        </div>
+                    </div>
+                    <button onclick="removeQueuedFile('${item.id}')" class="text-slate-500 hover:text-red-400 transition p-1 shrink-0">
+                        <i class="fa-solid fa-trash"></i>
+                    </button>
+                </div>
+            `).join('');
+
+            if (sendBtn) sendBtn.disabled = (Object.keys(activeConnections).length === 0);
+        }
+
+        function removeQueuedFile(id) {
+            fileQueue = fileQueue.filter(item => item.id !== id);
+            renderFileQueue();
+        }
+
+        function clearFileQueue() {
+            fileQueue = [];
+            renderFileQueue();
+        }
+
+        function sendQuickText() {
+            const input = document.getElementById('textShareInput');
+            const text = input.value.trim();
+
+            if (!text) {
+                showToast('Type text or paste a link first', 'warning');
+                return;
+            }
+
+            const peers = Object.values(activeConnections);
+            if (peers.length === 0) {
+                showToast('Connect to a partner first', 'warning');
+                return;
+            }
+
+            const payload = {
+                type: 'text-message',
+                content: text,
+                timestamp: new Date()
+            };
+
+            for (let conn of peers) {
+                conn.send(payload);
+            }
+
+            addToLog({
+                type: 'text',
+                content: text,
+                direction: 'Sent',
+                peerId: peers.map(p => p.peer).join(', '),
+                timestamp: new Date()
+            });
+
+            input.value = '';
+            showToast('Text sent successfully', 'success');
+        }
+
+        async function sendQueuedFiles() {
+            if (fileQueue.length === 0) return;
+            const peers = Object.values(activeConnections);
+
+            if (peers.length === 0) {
+                showToast('Connect to a partner first', 'warning');
+                return;
+            }
+
+            const filesToSend = [...fileQueue];
+            clearFileQueue();
+
+            for (let item of filesToSend) {
+                const file = item.file;
+                for (let conn of peers) {
+                    await sendFileToPeer(file, conn);
+                }
+            }
+        }
+
+        function sendFileToPeer(file, conn) {
+            return new Promise((resolve) => {
+                const transferId = 'tr_' + Math.random().toString(36).substring(2, 9);
+                const totalChunks = Math.ceil(file.size / CHUNK_SIZE);
+
+                conn.send({
+                    type: 'file-meta',
+                    transferId: transferId,
+                    name: file.name,
+                    size: file.size,
+                    mimeType: file.type || 'application/octet-stream',
+                    totalChunks: totalChunks
+                });
+
+                createActiveTransferUI({
+                    transferId,
+                    name: file.name,
+                    size: file.size,
+                    direction: 'upload',
+                    peerId: conn.peer
+                });
+
+                let currentChunk = 0;
+                const startTime = Date.now();
+                const objectUrl = URL.createObjectURL(file); 
+
+                function readAndSendChunk() {
+                    if (currentChunk >= totalChunks) {
+                        conn.send({ type: 'file-end', transferId: transferId });
+                        finishActiveTransfer(transferId);
+                        addToLog({
+                            type: 'file',
+                            name: file.name,
+                            size: file.size,
+                            direction: 'Sent',
+                            peerId: conn.peer,
+                            timestamp: new Date(),
+                            downloadUrl: objectUrl
+                        });
+                        showToast(`Sent ${file.name}`, 'success');
+                        resolve();
+                        return;
+                    }
+
+                    const start = currentChunk * CHUNK_SIZE;
+                    const end = Math.min(start + CHUNK_SIZE, file.size);
+                    const slice = file.slice(start, end);
+
+                    const reader = new FileReader();
+                    reader.onload = function(e) {
+                        conn.send({
+                            type: 'file-chunk',
+                            transferId: transferId,
+                            chunkIndex: currentChunk,
+                            data: e.target.result
+                        });
+
+                        currentChunk++;
+                        const bytesSent = Math.min(currentChunk * CHUNK_SIZE, file.size);
+                        updateActiveTransferUI(transferId, bytesSent, file.size, startTime);
+
+                        if (conn.dataChannel && conn.dataChannel.bufferedAmount > CHUNK_SIZE * 8) {
+                            setTimeout(readAndSendChunk, 35);
+                        } else {
+                            setTimeout(readAndSendChunk, 1);
+                        }
+                    };
+                    reader.readAsArrayBuffer(slice);
+                }
+
+                readAndSendChunk();
+            });
+        }
+
+        function handleIncomingData(data, peerId) {
+            if (data.type === 'text-message') {
+                addToLog({
+                    type: 'text',
+                    content: data.content,
+                    direction: 'Received',
+                    peerId: peerId,
+                    timestamp: new Date(data.timestamp || Date.now())
+                });
+                showToast(`New message from ${peerId}`, 'info');
+                return;
+            }
+
+            if (data.type === 'file-meta') {
+                activeTransfers[data.transferId] = {
+                    name: data.name,
+                    size: data.size,
+                    mimeType: data.mimeType,
+                    totalChunks: data.totalChunks,
+                    receivedBytes: 0,
+                    chunks: [],
+                    startTime: Date.now(),
+                    peerId: peerId
+                };
+
+                createActiveTransferUI({
+                    transferId: data.transferId,
+                    name: data.name,
+                    size: data.size,
+                    direction: 'download',
+                    peerId: peerId
+                });
+            } 
+            else if (data.type === 'file-chunk') {
+                const transfer = activeTransfers[data.transferId];
+                if (!transfer) return;
+
+                transfer.chunks[data.chunkIndex] = data.data;
+                transfer.receivedBytes += data.data.byteLength;
+
+                updateActiveTransferUI(
+                    data.transferId,
+                    transfer.receivedBytes,
+                    transfer.size,
+                    transfer.startTime
+                );
+            } 
+            else if (data.type === 'file-end') {
+                const transfer = activeTransfers[data.transferId];
+                if (!transfer) return;
+
+                finishActiveTransfer(data.transferId);
+
+                const blob = new Blob(transfer.chunks, { type: transfer.mimeType });
+                const downloadUrl = URL.createObjectURL(blob);
+
+                addToLog({
+                    type: 'file',
+                    name: transfer.name,
+                    size: transfer.size,
+                    direction: 'Received',
+                    peerId: peerId,
+                    timestamp: new Date(),
+                    downloadUrl: downloadUrl
+                });
+
+                showToast(`Received ${transfer.name}`, 'success');
+                delete activeTransfers[data.transferId];
+            }
+        }
+
+        function createActiveTransferUI(info) {
+            const isUpload = info.direction === 'upload';
+            const cardId = isUpload ? 'activeUploadsCard' : 'activeDownloadsCard';
+            const listId = isUpload ? 'activeUploadsList' : 'activeDownloadsList';
+            
+            const card = document.getElementById(cardId);
+            const list = document.getElementById(listId);
+            if (!card || !list) return;
+            
+            card.classList.remove('hidden');
+
+            const iconClass = isUpload ? 'fa-arrow-up text-brand-400' : 'fa-arrow-down text-emerald-400';
+
+            const itemHtml = `
+                <div id="transfer-${info.transferId}" class="bg-slate-900 border border-slate-800 rounded-xl p-3.5 text-xs space-y-2">
+                    <div class="flex justify-between items-center">
+                        <div class="flex items-center space-x-2 truncate">
+                            <i class="fa-solid ${iconClass}"></i>
+                            <span class="font-medium text-white truncate max-w-[160px] xs:max-w-[220px] sm:max-w-[300px]">${escapeHtml(info.name)}</span>
+                            <span class="text-slate-500 font-mono">(${formatBytes(info.size)})</span>
+                        </div>
+                        <span id="speed-${info.transferId}" class="font-mono text-slate-400 text-[11px]">0 KB/s</span>
+                    </div>
+
+                    <div class="w-full bg-slate-800 h-2 rounded-full overflow-hidden">
+                        <div id="progress-${info.transferId}" class="bg-brand-500 h-full w-0 transition-all duration-150"></div>
+                    </div>
+
+                    <div class="flex justify-between text-slate-500 font-mono text-[10px] sm:text-[11px]">
+                        <span id="eta-${info.transferId}">Calculating...</span>
+                        <span id="percent-${info.transferId}">0%</span>
+                    </div>
+                </div>
+            `;
+
+            list.insertAdjacentHTML('beforeend', itemHtml);
+        }
+
+        function updateActiveTransferUI(transferId, processedBytes, totalBytes, startTime) {
+            const progressBar = document.getElementById(`progress-${transferId}`);
+            const percentText = document.getElementById(`percent-${transferId}`);
+            const speedText = document.getElementById(`speed-${transferId}`);
+            const etaText = document.getElementById(`eta-${transferId}`);
+
+            if (!progressBar) return;
+
+            const percentage = Math.min(100, Math.round((processedBytes / totalBytes) * 100));
+            progressBar.style.width = `${percentage}%`;
+            percentText.innerText = `${percentage}%`;
+
+            const elapsedSeconds = (Date.now() - startTime) / 1000;
+            if (elapsedSeconds > 0) {
+                const bytesPerSec = processedBytes / elapsedSeconds;
+                speedText.innerText = `${formatBytes(bytesPerSec)}/s`;
+
+                const remainingBytes = totalBytes - processedBytes;
+                const etaSeconds = Math.ceil(remainingBytes / (bytesPerSec || 1));
+                if (etaSeconds > 0 && percentage < 100) {
+                    etaText.innerText = `ETA: ~${etaSeconds}s`;
+                } else {
+                    etaText.innerText = `Finalizing...`;
+                }
+            }
+        }
+
+        function finishActiveTransfer(transferId) {
+            const el = document.getElementById(`transfer-${transferId}`);
+            if (el) {
+                const list = el.parentElement;
+                setTimeout(() => {
+                    el.remove();
+                    if (list && list.children.length === 0) {
+                        const card = list.parentElement;
+                        if (card) card.classList.add('hidden');
+                    }
+                }, 800);
+            }
+        }
+
+        function addToLog(item) {
+            historyLog.unshift(item);
+            renderHistory();
+        }
+
+        function isImage(filename) {
+            const ext = filename.split('.').pop().toLowerCase();
+            return ['jpg', 'jpeg', 'png', 'gif', 'webp', 'svg', 'bmp'].includes(ext);
+        }
+
+        function generateHistoryHTML(item) {
+            if (item.type === 'text') {
+                return `
+                    <div class="w-full bg-slate-900 border border-slate-800 rounded-xl p-3 text-xs space-y-1.5">
+                        <div class="flex justify-between items-center text-slate-400">
+                            <span class="font-semibold text-brand-400 flex items-center gap-1.5">
+                                <i class="fa-solid fa-comment-dots"></i> Text (${item.direction})
+                            </span>
+                            <span class="text-[10px] font-mono text-slate-500">${item.peerId}</span>
+                        </div>
+                        <p class="text-slate-200 bg-slate-950/80 p-2.5 rounded-lg border border-slate-800/80 font-mono select-all break-all whitespace-pre-wrap">${escapeHtml(item.content)}</p>
+                        <div class="flex justify-end">
+                            <button onclick="copyToClipboard('${escapeHtml(item.content)}')" class="text-[11px] text-slate-400 hover:text-white flex items-center gap-1">
+                                <i class="fa-regular fa-copy"></i> Copy Text
+                            </button>
+                        </div>
+                    </div>
+                `;
+            }
+            
+            const ext = item.name.split('.').pop().toLowerCase();
+            let innerContent = '';
+
+            if (item.downloadUrl && isImage(item.name)) {
+                innerContent = `<img src="${item.downloadUrl}" class="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105" alt="${escapeHtml(item.name)}">`;
+            } else {
+                innerContent = `
+                    <div class="w-full h-full flex flex-col items-center justify-center bg-slate-800/50 p-2 transition-colors duration-300 group-hover:bg-slate-700/50">
+                        <i class="${getFileIcon(item.name)} text-3xl sm:text-4xl text-slate-400 mb-2 group-hover:scale-110 transition-transform duration-300"></i>
+                        <span class="text-[9px] sm:text-[10px] text-slate-300 font-medium text-center truncate w-full px-1">${escapeHtml(item.name)}</span>
+                        <span class="text-[8px] font-bold text-slate-500 uppercase mt-0.5">${ext}</span>
+                    </div>
+                `;
+            }
+
+            return `
+                <div class="relative aspect-square bg-slate-800 rounded-xl overflow-hidden border border-slate-700/80 group shadow-sm">
+                    ${innerContent}
+                    
+                    <div class="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded-md bg-slate-900/60 backdrop-blur-md text-white text-[9px] font-medium tracking-wide z-10">
+                        ${formatBytes(item.size)}
+                    </div>
+                    
+                    ${item.direction === 'Received' && item.downloadUrl ? `
+                    <a href="${item.downloadUrl}" download="${escapeHtml(item.name)}" class="absolute inset-0 bg-slate-950/60 backdrop-blur-[2px] flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-200 z-20">
+                        <div class="w-9 h-9 rounded-full bg-brand-500 text-white flex items-center justify-center shadow-lg transform translate-y-2 group-hover:translate-y-0 transition-all">
+                            <i class="fa-solid fa-download"></i>
+                        </div>
+                    </a>
+                    ` : `
+                    <div class="absolute bottom-1.5 left-1.5 px-1.5 py-0.5 rounded-md bg-emerald-500/80 backdrop-blur-md text-white text-[9px] font-medium flex items-center gap-1 z-10">
+                        <i class="fa-solid fa-check"></i> Sent
+                    </div>
+                    `}
+                </div>
+            `;
+        }
+
+        function renderHistory() {
+            const sentList = document.getElementById('sentHistoryList');
+            const receivedList = document.getElementById('receivedHistoryList');
+            
+            const sentItems = historyLog.filter(item => item.direction === 'Sent');
+            const receivedItems = historyLog.filter(item => item.direction === 'Received');
+            
+            const sentFiles = sentItems.filter(i => i.type === 'file');
+            const sentTexts = sentItems.filter(i => i.type === 'text');
+            const receivedFiles = receivedItems.filter(i => i.type === 'file');
+            const receivedTexts = receivedItems.filter(i => i.type === 'text');
+
+            // Update Tab Badges
+            const sbf = document.getElementById('sentBadge-file');
+            const sbt = document.getElementById('sentBadge-text');
+            const rbf = document.getElementById('receivedBadge-file');
+            const rbt = document.getElementById('receivedBadge-text');
+
+            if (sbf) sbf.innerText = sentFiles.length;
+            if (sbt) sbt.innerText = sentTexts.length;
+            if (rbf) rbf.innerText = receivedFiles.length;
+            if (rbt) rbt.innerText = receivedTexts.length;
+
+            if (sentList) {
+                const activeSentItems = activeHistoryTabs.sent === 'file' ? sentFiles : sentTexts;
+                
+                if (activeHistoryTabs.sent === 'text') {
+                    sentList.className = "grid grid-cols-1 gap-2.5";
+                } else {
+                    sentList.className = "grid grid-cols-2 xs:grid-cols-3 sm:grid-cols-4 gap-2.5";
+                }
+
+                if (activeSentItems.length === 0) {
+                    sentList.innerHTML = `<p class="col-span-full text-xs text-slate-500 italic text-center py-6 sm:py-8">No ${activeHistoryTabs.sent === 'file' ? 'files' : 'text'} sent yet.</p>`;
+                } else {
+                    sentList.innerHTML = activeSentItems.map(generateHistoryHTML).join('');
+                }
+            }
+
+            if (receivedList) {
+                const activeReceivedItems = activeHistoryTabs.received === 'file' ? receivedFiles : receivedTexts;
+                
+                if (activeHistoryTabs.received === 'text') {
+                    receivedList.className = "grid grid-cols-1 gap-2.5";
+                } else {
+                    receivedList.className = "grid grid-cols-2 xs:grid-cols-3 sm:grid-cols-4 gap-2.5";
+                }
+
+                if (activeReceivedItems.length === 0) {
+                    receivedList.innerHTML = `<p class="col-span-full text-xs text-slate-500 italic text-center py-6 sm:py-8">No ${activeHistoryTabs.received === 'file' ? 'files' : 'text'} received yet.</p>`;
+                } else {
+                    receivedList.innerHTML = activeReceivedItems.map(generateHistoryHTML).join('');
+                }
+            }
+        }
+
+        function clearHistory(type) {
+            if (type === 'sent') {
+                historyLog = historyLog.filter(item => item.direction !== 'Sent');
+            } else if (type === 'received') {
+                historyLog = historyLog.filter(item => item.direction !== 'Received');
+            } else {
+                historyLog = [];
+            }
+            renderHistory();
+            showToast(`${type === 'sent' ? 'Sent' : 'Received'} activity log cleared`, 'info');
+        }
+
+        function formatBytes(bytes, decimals = 2) {
+            if (bytes === 0) return '0 Bytes';
+            const k = 1024;
+            const dm = decimals < 0 ? 0 : decimals;
+            const sizes = ['Bytes', 'KB', 'MB', 'GB', 'TB'];
+            const i = Math.floor(Math.log(bytes) / Math.log(k));
+            return parseFloat((bytes / Math.pow(k, i)).toFixed(dm)) + ' ' + sizes[i];
+        }
+
+        function getFileIcon(filename) {
+            const ext = filename.split('.').pop().toLowerCase();
+            if (['jpg', 'jpeg', 'png', 'gif', 'webp', 'svg', 'dcm'].includes(ext)) return 'fa-solid fa-file-image';
+            if (['mp4', 'webm', 'mkv', 'avi'].includes(ext)) return 'fa-solid fa-file-video';
+            if (['mp3', 'wav', 'ogg'].includes(ext)) return 'fa-solid fa-file-audio';
+            if (['pdf'].includes(ext)) return 'fa-solid fa-file-pdf';
+            if (['zip', 'rar', '7z', 'tar', 'gz'].includes(ext)) return 'fa-solid fa-file-zipper';
+            if (['js', 'html', 'css', 'py', 'java', 'cpp', 'json'].includes(ext)) return 'fa-solid fa-file-code';
+            if (['doc', 'docx', 'txt', 'rtf'].includes(ext)) return 'fa-solid fa-file-word';
+            return 'fa-solid fa-file';
+        }
+
+        function escapeHtml(str) {
+            return str.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#039;");
+        }
+
+        function updateStatus(state, text) {
+            const dot = document.getElementById('statusDot');
+            const statusText = document.getElementById('statusText');
+
+            if (!statusText || !dot) return;
+            statusText.innerText = text;
+            dot.className = "w-2.5 h-2.5 rounded-full shrink-0 ";
+
+            if (state === 'ready') dot.className += "bg-emerald-400";
+            else if (state === 'connected') dot.className += "bg-brand-400 animate-pulse";
+            else if (state === 'connecting') dot.className += "bg-amber-400 animate-pulse";
+            else dot.className += "bg-red-400";
+        }
+
+        function copyMyId() {
+            if (!myId) return;
+            copyToClipboard(myId);
+            showToast('Room code copied!', 'success');
+        }
+
+        function copyMyLink() {
+            if (!myId) return;
+            const shareUrl = `${window.location.origin}${window.location.pathname}?room=${myId}`;
+            copyToClipboard(shareUrl);
+            showToast('Full share link copied!', 'success');
+        }
+
+        function copyToClipboard(text) {
+            const dummy = document.createElement('textarea');
+            document.body.appendChild(dummy);
+            dummy.value = text;
+            dummy.select();
+            document.execCommand('copy');
+            document.body.removeChild(dummy);
+        }
+
+        function generateQRCode() {
+            const qrcodeContainer = document.getElementById("qrcode");
+            if (!qrcodeContainer) return;
+            qrcodeContainer.innerHTML = "";
+
+            const shareUrl = `${window.location.origin}${window.location.pathname}?room=${myId}`;
+            const qrTextEl = document.getElementById('qrCodeText');
+            if (qrTextEl) qrTextEl.innerText = `Room: ${myId}`;
+
+            new QRCode(qrcodeContainer, {
+                text: shareUrl,
+                width: 170,
+                height: 170,
+                colorDark : "#0f172a",
+                colorLight : "#ffffff",
+                correctLevel : QRCode.CorrectLevel.H
+            });
+        }
+
+        function toggleQRModal() {
+            const modal = document.getElementById('qrModal');
+            if (modal) modal.classList.toggle('hidden');
+        }
+
+        function checkURLParams() {
+            const urlParams = new URLSearchParams(window.location.search);
+            const roomParam = urlParams.get('room');
+            if (roomParam && roomParam !== myId) {
+                const remoteInput = document.getElementById('remoteIdInput');
+                if (remoteInput) remoteInput.value = roomParam.toUpperCase();
+                showToast(`Auto-filled room code: ${roomParam}`, 'info');
+            }
+        }
+
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toastContainer');
+            if (!container) return;
+            const toast = document.createElement('div');
+
+            let icon = 'fa-circle-info text-sky-400';
+            if (type === 'success') icon = 'fa-circle-check text-emerald-400';
+            if (type === 'warning') icon = 'fa-triangle-exclamation text-amber-400';
+            if (type === 'error') icon = 'fa-circle-xmark text-red-400';
+
+            toast.className = `pointer-events-auto flex items-center gap-3 bg-slate-900/95 border border-slate-800 text-white text-xs sm:text-sm px-4 py-3 rounded-2xl shadow-2xl transition duration-300 transform translate-y-2 opacity-0 backdrop-blur-md`;
+            toast.innerHTML = `<i class="fa-solid ${icon} text-base shrink-0"></i> <span class="break-words">${escapeHtml(message)}</span>`;
+
+            container.appendChild(toast);
+
+            requestAnimationFrame(() => {
+                toast.classList.remove('translate-y-2', 'opacity-0');
+            });
+
+            setTimeout(() => {
+                toast.classList.add('opacity-0', 'translate-y-2');
+                setTimeout(() => toast.remove(), 300);
+            }, 3500);
+        }
+    </script>
+</body>
+</html>
