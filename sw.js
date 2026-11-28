@@ -1,4 +1,4 @@
-const CACHE_NAME = 'xfero-cache-v1';
+const CACHE_NAME = 'mirsend-cache-v1';
 const ASSETS_TO_CACHE = [
     './',
     './index.html',
